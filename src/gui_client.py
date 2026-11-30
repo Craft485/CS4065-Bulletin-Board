@@ -22,6 +22,16 @@ class BulletinBoardGui:
         self.username = ""
         self.events = queue.Queue()
         self.users = []
+        self.boards = {
+            "public": "Public Board",
+            **{
+                f"group{number}": f"Private Board {number}"
+                for number in range(1, 6)
+            },
+        }
+        self.joined_groups = set()
+        self.group_messages = {board_id: [] for board_id in self.boards if board_id != "public"}
+        self.group_controls = {}
         self.messages = {}
         self.message_order = []
 
@@ -56,22 +66,54 @@ class BulletinBoardGui:
 
         self.notebook = ttk.Notebook(self.main_frame)
         self.notebook.pack(fill="both", expand=True)
+        self.boards_tab = ttk.Frame(self.notebook, padding=12)
         self.users_tab = ttk.Frame(self.notebook, padding=12)
         self.messages_tab = ttk.Frame(self.notebook, padding=12)
         self.post_tab = ttk.Frame(self.notebook, padding=12)
+        self.notebook.add(self.boards_tab, text="Board Overview")
         self.notebook.add(self.users_tab, text="Online Users")
         self.notebook.add(self.messages_tab, text="Messages Dashboard")
         self.notebook.add(self.post_tab, text="New Post")
 
-        ttk.Button(self.users_tab, text="Refresh users", command=self.request_users).pack(
-            anchor="w"
+        self.board_rows_frame = ttk.Frame(self.boards_tab)
+        self.board_rows_frame.pack(fill="x", expand=True)
+        ttk.Label(self.board_rows_frame, text=self.boards["public"]).grid(
+            row=0, column=0, sticky="w", padx=(0, 12), pady=4
         )
+        ttk.Label(self.board_rows_frame, text="Always joined").grid(
+            row=0, column=1, sticky="w", pady=4
+        )
+        for row, board_id in enumerate(
+            (board_id for board_id in self.boards if board_id != "public"), start=1
+        ):
+            ttk.Label(self.board_rows_frame, text=self.boards[board_id]).grid(
+                row=row, column=0, sticky="w", padx=(0, 12), pady=4
+            )
+            join_button = ttk.Button(
+                self.board_rows_frame,
+                text="Join",
+                command=lambda selected=board_id: self._toggle_group(selected),
+            )
+            join_button.grid(row=row, column=1, padx=4, pady=4)
+            members_button = ttk.Button(
+                self.board_rows_frame,
+                text="View members",
+                state="disabled",
+                command=lambda selected=board_id: self._show_group_members(selected),
+            )
+            members_button.grid(row=row, column=2, padx=4, pady=4)
+            self.group_controls[board_id] = (join_button, members_button)
+
         self.user_list = tk.Listbox(self.users_tab)
         self.user_list.pack(fill="both", expand=True, pady=(8, 0))
 
         ttk.Label(self.messages_tab, text="Select a post to view its full message:").pack(
             anchor="w"
         )
+        ttk.Label(
+            self.messages_tab,
+            text="Private-board post feeds require server support and are not available yet.",
+        ).pack(anchor="w", pady=(2, 0))
         self.message_list = tk.Listbox(self.messages_tab, height=10)
         self.message_list.pack(fill="both", expand=True, pady=(6, 8))
         self.message_list.bind("<<ListboxSelect>>", self._select_message)
@@ -83,11 +125,18 @@ class BulletinBoardGui:
         ttk.Label(self.post_tab, text="Subject").grid(row=0, column=0, sticky="w", pady=4)
         self.subject_entry = ttk.Entry(self.post_tab)
         self.subject_entry.grid(row=0, column=1, sticky="ew", pady=4)
-        ttk.Label(self.post_tab, text="Message").grid(row=1, column=0, sticky="w", pady=4)
+        ttk.Label(self.post_tab, text="Board").grid(row=1, column=0, sticky="w", pady=4)
+        self.post_board_var = tk.StringVar(value=self.boards["public"])
+        self.post_board = ttk.Combobox(
+            self.post_tab, textvariable=self.post_board_var, state="readonly"
+        )
+        self.post_board.grid(row=1, column=1, sticky="ew", pady=4)
+        self._refresh_post_board()
+        ttk.Label(self.post_tab, text="Message").grid(row=2, column=0, sticky="w", pady=4)
         self.content_entry = ttk.Entry(self.post_tab)
-        self.content_entry.grid(row=1, column=1, sticky="ew", pady=4)
+        self.content_entry.grid(row=2, column=1, sticky="ew", pady=4)
         ttk.Button(self.post_tab, text="Post message", command=self.post).grid(
-            row=2, column=1, sticky="w", pady=8
+            row=3, column=1, sticky="w", pady=8
         )
         self.post_tab.columnconfigure(1, weight=1)
 
@@ -185,11 +234,11 @@ class BulletinBoardGui:
             #display a warning message if either the subject or content is missing
             messagebox.showwarning("Missing message", "Enter both a subject and message.")
             return
+        if self.post_board_var.get() != self.boards["public"]:
+            self._show_message("Private-board posting is not available until server support is added.")
+            return
         if self._send("POST", subject, content):
             self.content_entry.delete(0, "end")
-
-    def request_users(self):
-        self._send("USERS")
 
     def _process_events(self):
         while True:
@@ -218,8 +267,12 @@ class BulletinBoardGui:
                 self.login_frame.pack_forget()
                 self.main_frame.pack(fill="both", expand=True)
                 self.status_var.set(f"Online as {self.username}")
+        elif command == "MESSAGE_SUMMARY" and len(fields) == 5:
+            self._add_message(fields[1:], board_id=fields[0])
         elif command in ("MESSAGE_SUMMARY", "POST"):
             self._add_message(fields)
+        elif command == "GROUP_POST" and len(fields) >= 5:
+            self._add_message(fields[1:], board_id=fields[0])
         elif command == "MESSAGE_CONTENT":
             if len(fields) >= 5:
                 details = (
@@ -251,22 +304,24 @@ class BulletinBoardGui:
     # adds a new message to the messages dictionary (message_id: (sender, posted_at, subject))
     # and updates the message_order list to maintain the order of messages.
 
-    def _add_message(self, fields):
+    def _add_message(self, fields, board_id="public"):
         if len(fields) < 4:
+            return
+        if board_id != "public" and board_id not in self.joined_groups:
             return
         message_id, sender, posted_at, subject = fields[:4]
         if message_id not in self.messages:
             self.message_order.append(message_id)
-        self.messages[message_id] = (sender, posted_at, subject)
-        selected_id = self._selected_message_id()
-        self.message_list.delete(0, "end")
-        for current_id in self.message_order:
-            current_sender, current_date, current_subject = self.messages[current_id]
-            self.message_list.insert(
-                "end", f"{current_id}, {current_sender}, {current_date}, {current_subject}"
-            )
-        if selected_id in self.message_order:
-            self.message_list.selection_set(self.message_order.index(selected_id))
+        self.messages[message_id] = (board_id, sender, posted_at, subject)
+        if board_id != "public" and message_id not in self.group_messages[board_id]:
+            group_messages = self.group_messages[board_id]
+            group_messages.append(message_id)
+            for old_id in group_messages[:-3]:
+                self.messages.pop(old_id, None)
+                if old_id in self.message_order:
+                    self.message_order.remove(old_id)
+            del group_messages[:-3]
+        self._refresh_messages()
 
 
     # if click on a message in the list, it retrieves the selected message ID and
@@ -294,6 +349,56 @@ class BulletinBoardGui:
         for username in self.users:
             self.user_list.insert("end", username)
 
+    def _toggle_group(self, board_id):
+        if board_id in self.joined_groups:
+            self.message_list.selection_clear(0, "end")
+            self.joined_groups.remove(board_id)
+            for message_id in self.group_messages[board_id]:
+                self.messages.pop(message_id, None)
+                if message_id in self.message_order:
+                    self.message_order.remove(message_id)
+            self.group_messages[board_id].clear()
+            self._set_message_content("")
+        else:
+            self.joined_groups.add(board_id)
+        join_button, members_button = self.group_controls[board_id]
+        is_member = board_id in self.joined_groups
+        join_button.configure(text="Leave" if is_member else "Join")
+        members_button.configure(state="normal" if is_member else "disabled")
+        self._refresh_post_board()
+        self._refresh_messages()
+        self._show_message(
+            "Private-board controls are a GUI preview; server support is not connected yet."
+        )
+
+    def _show_group_members(self, board_id):
+        messagebox.showinfo(
+            f"{self.boards[board_id]} members",
+            "Private-board member lists are not available until server support is added.",
+        )
+
+    def _refresh_post_board(self):
+        choices = [
+            self.boards[board_id]
+            for board_id in ("public", *sorted(self.joined_groups))
+        ]
+        self.post_board.configure(values=choices)
+        if self.post_board_var.get() not in choices:
+            self.post_board_var.set(self.boards["public"])
+
+    def _refresh_messages(self):
+        selected_id = self._selected_message_id()
+        self.message_list.delete(0, "end")
+        for message_id in self.message_order:
+            board_id, sender, posted_at, subject = self.messages[message_id]
+            self.message_list.insert(
+                "end",
+                f"[{self.boards[board_id]}] {message_id}, {sender}, "
+                f"{posted_at}, {subject}",
+            )
+        if selected_id in self.message_order:
+            self.message_list.selection_set(self.message_order.index(selected_id))
+
     def _show_message(self, text):
         if self.joined:
             self.status_var.set(text)
@@ -306,6 +411,18 @@ class BulletinBoardGui:
         self.join_pending = False
         self.joined = False
         self.username = ""
+        self.joined_groups.clear()
+        for messages in self.group_messages.values():
+            for message_id in messages:
+                self.messages.pop(message_id, None)
+                if message_id in self.message_order:
+                    self.message_order.remove(message_id)
+            messages.clear()
+        for join_button, members_button in self.group_controls.values():
+            join_button.configure(text="Join")
+            members_button.configure(state="disabled")
+        self._refresh_post_board()
+        self._refresh_messages()
         self.generation += 1
         if sock is not None:
             try:
