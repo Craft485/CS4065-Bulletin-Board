@@ -35,6 +35,8 @@ class BulletinBoardGui:
         self.group_controls = {}
         self.messages = {}
         self.message_order = []
+        self.announcements = []
+        self.message_rows = []
 
         #build the user interface and set up event handling 
         self._build_ui()
@@ -113,7 +115,7 @@ class BulletinBoardGui:
         )
         ttk.Label(
             self.messages_tab,
-            text="Posts are shown for the public board and boards you joined.",
+            text="Posts and join announcements are shown for the public board and boards you joined.",
         ).pack(anchor="w", pady=(2, 0))
         self.message_list = tk.Listbox(self.messages_tab, height=10)
         self.message_list.pack(fill="both", expand=True, pady=(6, 8))
@@ -274,12 +276,16 @@ class BulletinBoardGui:
                 self.login_frame.pack_forget()
                 self.main_frame.pack(fill="both", expand=True)
                 self.status_var.set(f"Online as {self.username}")
+                self._add_announcement(f"{self.username} joined the public board.")
 
         elif command == "GROUP_USER_LIST" and len(fields) >= 1: 
             board_id = fields[0]
             self.group_members[board_id] = fields[1:]
             if board_id not in self.joined_groups:
                 self.joined_groups.add(board_id)
+                self._add_announcement(
+                    f"You joined {self.boards[board_id]}."
+                )
                 join_button, members_button = self.group_controls[board_id]
                 join_button.configure(text="Leave")
                 members_button.configure(state="normal")
@@ -312,6 +318,13 @@ class BulletinBoardGui:
             board_id, username = fields[:2]
             if board_id in self.joined_groups and username not in self.group_members[board_id]:
                 self.group_members[board_id].append(username)
+
+            if board_id in self.boards:
+                announcement = f"{username} joined {self.boards[board_id]}."
+                self._add_announcement(announcement)
+                self._show_message(announcement)
+
+
         elif command == "GROUP_LEFT" and len(fields) >= 2:
             board_id, username = fields[:2]
             if username in self.group_members[board_id]:
@@ -320,6 +333,10 @@ class BulletinBoardGui:
             if fields[0] not in self.users:
                 self.users.append(fields[0])
                 self._refresh_users()
+
+                announcement = f"{fields[0]} joined the public board."
+                self._add_announcement(announcement)
+                self._show_message(announcement)
         elif command == "USER_LEFT" and fields:
             if fields[0] in self.users:
                 self.users.remove(fields[0])
@@ -365,9 +382,8 @@ class BulletinBoardGui:
     #  sends a MESSAGE command to the server to request the full content of that message.
     def _selected_message_id(self):
         selection = self.message_list.curselection()
-        if selection and selection[0] < len(self.message_order):
-            key = self.message_order[selection[0]]
-            return key
+        if selection and selection[0] < len(self.message_rows):
+            return self.message_rows[selection[0]]
         return None
 
     def _select_message(self, _event):
@@ -395,6 +411,12 @@ class BulletinBoardGui:
         self.user_list.delete(0, "end")
         for username in self.users:
             self.user_list.insert("end", username)
+
+    def _add_announcement(self, text):
+        self.announcements.append(text)
+        del self.announcements[:-50]
+        self._refresh_messages()
+        self.message_list.see("end")
 
     def _toggle_group(self, board_id):
         if board_id in self.joined_groups:
@@ -443,6 +465,7 @@ class BulletinBoardGui:
     def _refresh_messages(self):
         selected_id = self._selected_message_id()
         self.message_list.delete(0, "end")
+        self.message_rows = []
         for key in self.message_order:
             board_id, sender, posted_at, subject = self.messages[key]
             message_id = key[1]
@@ -451,8 +474,12 @@ class BulletinBoardGui:
                 f"[{self.boards[board_id]}] {message_id}, {sender}, "
                 f"{posted_at}, {subject}",
             )
-        if selected_id in self.message_order:
-            self.message_list.selection_set(self.message_order.index(selected_id))
+            self.message_rows.append(key)
+        for announcement in self.announcements:
+            self.message_list.insert("end", f"[Announcement] {announcement}")
+            self.message_rows.append(None)
+        if selected_id is not None and selected_id in self.message_rows:
+            self.message_list.selection_set(self.message_rows.index(selected_id))
 
     def _show_message(self, text):
         if self.joined:
