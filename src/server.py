@@ -9,6 +9,22 @@ messages = []
 next_message_id = 1
 lock = threading.Lock()
 
+# Each private board owns its users, messages, and ID counter.
+private_boards = {}
+board_aliases = {}
+for number in range(1, 6):
+  board_id = f"group{number}"
+  board_name = f"Private Board {number}"
+  private_boards[board_id] = {
+    "name": board_name,
+    "users": {},
+    "messages": [],
+    "next_message_id": 1,
+  }
+  board_aliases[str(number)] = board_id
+  board_aliases[board_id] = board_id
+  board_aliases[board_name.lower()] = board_id
+
 
 def send_packet(client_socket, command, *fields):
   try:
@@ -22,6 +38,20 @@ def broadcast(command, *fields, exclude=None):
     clients = [client for client in users.values() if client is not exclude]
   for client in clients:
     send_packet(client, command, *fields)
+
+
+def resolve_board(value):
+  if not value:
+    return None
+  return board_aliases.get(value.lower())
+
+
+def broadcast_board(board, command, *fields, exclude=None):
+  with lock:
+    clients = list(board["users"].values())
+  for client in clients:
+    if client is not exclude:
+      send_packet(client, command, *fields)
 
 def handle_client_connection(client_socket: socket.socket):
   print(f"Handling client connection for {client_socket.getsockname()}")
@@ -89,7 +119,101 @@ def handle_client_connection(client_socket: socket.socket):
         with lock:
           send_packet(client_socket, "USER_LIST", *users.keys())
 
-      # if the command is MESSAGE and the user has joined (or online), 
+      # Private-board commands keep users and messages isolated per board.
+      elif command == "GROUPS":
+        for board_id, board in private_boards.items():
+          send_packet(client_socket, "GROUP_LIST", board_id, board["name"])
+
+      elif command in ("GROUP_JOIN", "GROUPJOIN") and fields and username:
+        board_id = resolve_board(fields[0])
+        board = private_boards.get(board_id)
+        if not board:
+          send_packet(client_socket, "ERROR", "Unknown group")
+          continue
+        with lock:
+          if username in board["users"]:
+            send_packet(client_socket, "ERROR", "Already in group")
+            continue
+          board["users"][username] = client_socket
+          board_users = list(board["users"])
+          recent_messages = board["messages"][-2:]
+        send_packet(client_socket, "GROUP_USER_LIST", board_id, *board_users)
+        for message in recent_messages:
+          send_packet(client_socket, "MESSAGE_SUMMARY", board_id, *message[:4])
+        broadcast_board(board, "GROUP_JOINED", board_id, username, exclude=client_socket)
+
+      elif command in ("GROUP_POST", "GROUPPOST") and username and len(fields) >= 3:
+        board_id = resolve_board(fields[0])
+        board = private_boards.get(board_id)
+        if not board:
+          send_packet(client_socket, "ERROR", "Unknown group")
+          continue
+        with lock:
+          if username not in board["users"]:
+            send_packet(client_socket, "ERROR", "Not a member of group")
+            continue
+          message = [
+            str(board["next_message_id"]), username,
+            datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            fields[1], "\n".join(fields[2:])
+          ]
+          board["next_message_id"] += 1
+          board["messages"].append(message)
+        broadcast_board(board, "GROUP_POST", board_id, *message[:4])
+
+      elif command in ("GROUP_USERS", "GROUPUSERS") and fields:
+        board_id = resolve_board(fields[0])
+        board = private_boards.get(board_id)
+        if not board:
+          send_packet(client_socket, "ERROR", "Unknown group")
+          continue
+        with lock:
+          if username not in board["users"]:
+            send_packet(client_socket, "ERROR", "Not a member of group")
+            continue
+          board_users = list(board["users"])
+        send_packet(client_socket, "GROUP_USER_LIST", board_id, *board_users)
+
+      elif command in ("GROUP_LEAVE", "GROUPLEAVE") and fields:
+        board_id = resolve_board(fields[0])
+        board = private_boards.get(board_id)
+        if not board:
+          send_packet(client_socket, "ERROR", "Unknown group")
+          continue
+        with lock:
+          if username not in board["users"]:
+            send_packet(client_socket, "ERROR", "Not a member of group")
+            continue
+          board["users"].pop(username)
+        broadcast_board(board, "GROUP_LEFT", board_id, username)
+        send_packet(client_socket, "GROUP_LEFT", board_id, username)
+
+      elif command in ("GROUP_MESSAGE", "GROUPMESSAGE") and len(fields) >= 2:
+        board_id = resolve_board(fields[0])
+        board = private_boards.get(board_id)
+        if not board:
+          send_packet(client_socket, "ERROR", "Unknown group")
+          continue
+        with lock:
+          if username not in board["users"]:
+            send_packet(client_socket, "ERROR", "Not a member of group")
+            continue
+          message = next(
+            (item for item in board["messages"] if item[0] == fields[1]),
+            None
+          )
+        if message:
+          send_packet(client_socket, "MESSAGE_CONTENT", board_id, *message)
+        else:
+          send_packet(client_socket, "ERROR", "Message not found")
+
+     
+     
+     
+     
+     
+     
+     # if the command is MESSAGE and the user has joined (or online), 
       # send the message content to the user
       elif command == "MESSAGE" and fields:
         with lock:
@@ -108,6 +232,12 @@ def handle_client_connection(client_socket: socket.socket):
       else:
         send_packet(client_socket, "ERROR", "Invalid command or arguments")
   finally:
+    if username:
+      for board_id, board in private_boards.items():
+        with lock:
+          left = board["users"].pop(username, None)
+        if left:
+          broadcast_board(board, "GROUP_LEFT", board_id, username)
     if username:
       with lock:
         users.pop(username, None)

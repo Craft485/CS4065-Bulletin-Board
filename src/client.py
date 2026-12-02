@@ -130,6 +130,39 @@ class Client:
                     print("Usage: %message <id>")
             elif command == "%users":
                 self.send("USERS")
+            elif command == "%groups":
+                self.send("GROUPS")
+            elif command == "%groupjoin":
+                if args:
+                    self.send("GROUP_JOIN", args)
+                else:
+                    print("Usage: %groupjoin <id|name>")
+            elif command == "%grouppost":
+                board, separator, subject_content = args.partition(" ")
+                subject, separator, content = subject_content.partition(" ")
+                if board and separator and subject and content:
+                    self.send("GROUP_POST", board, subject, content)
+                else:
+                    print("Usage: %grouppost <id|name> <subject> <content>")
+            elif command == "%groupusers":
+                if args:
+                    self.send("GROUP_USERS", args)
+                else:
+                    print("Usage: %groupusers <id|name>")
+            elif command == "%groupleave":
+                if args:
+                    self.send("GROUP_LEAVE", args)
+                else:
+                    print("Usage: %groupleave <id|name>")
+            elif command == "%groupmessage":
+                board, separator, message_id = args.partition(" ")
+                if board and separator and message_id:
+                    self.send("GROUP_MESSAGE", board, message_id)
+                else:
+                    print("Usage: %groupmessage <id|name> <message-id>")
+
+
+                    
             elif command == "%leave":
                 self.send("LEAVE")
             elif command == "%exit":
