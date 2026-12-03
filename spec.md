@@ -75,7 +75,7 @@
 - [x] `%groupusers <id|name>`: list users in a group
 - [x] `%groupleave <id|name>`: leave a specific group
 - [x] `%groupmessage <id|name> <message-id>`: retrieve a message from a specific group's board
-- [ ] Make notifications and posts show which group they belong to
+- [x] Make notifications and posts show which group they belong to
 - [x] Handle invalid input (unknown group, not a member, and so on)
 
 ## Grading Map (50 points)
