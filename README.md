@@ -39,8 +39,8 @@ started on another port with `python server.py --port <port>`.
 
 ## Notable Implementation Differences
 
-For simplicity, a few items have deviated slightly from the exaxt wording provided for the project. They are documented here.
+For simplicity, a few items have deviated slightly from the exact wording provided for the project. They are documented here.
 
-- The `%join` command accepts the username as an argument instead of the server and client additional, unnecessary packets back and forth to obtain a username
+- The `%join` command accepts the username as an argument instead of the server and client sending additional, unnecessary packets back and forth to obtain a username
 
 - The assignment reads as though the server should not "echo back" messages to the client that sent it and only broadcast it to everyone else. This makes it impossible for the client sending the message to display the proper message format with the message id since it will never receive one. Instead, the server will broadcast the successfully received message to everyone in the group
