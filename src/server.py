@@ -27,6 +27,7 @@ for number in range(1, 6):
 
 
 def send_packet(client_socket, command, *fields):
+  """Send one protocol packet to a client socket, ignoring errors from closed connections."""
   try:
     client_socket.sendall(build_packet(command, *fields).encode())
   except OSError:
@@ -34,6 +35,7 @@ def send_packet(client_socket, command, *fields):
 
 
 def broadcast(command, *fields, exclude=None):
+  """Send a packet to every user on the public board, optionally skipping one socket."""
   with lock:
     clients = [client for client in users.values() if client is not exclude]
   for client in clients:
@@ -48,12 +50,14 @@ def send_group_list(client_socket):
 
 
 def resolve_board(value):
+  """Map a group number, ID or name (any case) to its board ID, or None if unknown."""
   if not value:
     return None
   return board_aliases.get(value.lower())
 
 
 def broadcast_board(board, command, *fields, exclude=None):
+  """Send a packet to every member of one private board, optionally skipping one socket."""
   with lock:
     clients = list(board["users"].values())
   for client in clients:
@@ -61,6 +65,7 @@ def broadcast_board(board, command, *fields, exclude=None):
       send_packet(client, command, *fields)
 
 def handle_client_connection(client_socket: socket.socket):
+  """Handle one client's packets on its own thread until it leaves or disconnects."""
   print(f"Handling client connection for {client_socket.getsockname()}")
 
 
@@ -262,6 +267,7 @@ def handle_client_connection(client_socket: socket.socket):
     client_socket.close()
 
 def main():
+  """Listen on the chosen port and start one handler thread per connecting client."""
   # Grab optional command line argument for the port for the server to listen on
   arg_parser = argparse.ArgumentParser()
   arg_parser.add_argument("--port", type=int, default=3001)
