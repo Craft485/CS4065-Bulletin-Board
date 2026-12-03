@@ -25,6 +25,21 @@ for number in range(1, 6):
   board_aliases[board_id] = board_id
   board_aliases[board_name.lower()] = board_id
 
+# Private-board commands (both accepted spellings) mapped to the action they perform,
+# the minimum number of fields they need, and the client usage text. Used to send
+# specific error messages when a command is sent before %join or with missing fields.
+GROUP_COMMANDS = {}
+for command_names, action, min_fields, usage in (
+  (("GROUP_JOIN", "GROUPJOIN"), "join a group", 1, "%groupjoin <id|name>"),
+  (("GROUP_POST", "GROUPPOST"), "post to a group", 3, "%grouppost <id|name> <subject> <content>"),
+  (("GROUP_USERS", "GROUPUSERS"), "list a group's users", 1, "%groupusers <id|name>"),
+  (("GROUP_LEAVE", "GROUPLEAVE"), "leave a group", 1, "%groupleave <id|name>"),
+  (("GROUP_MESSAGE", "GROUPMESSAGE"), "read a group's messages", 2,
+    "%groupmessage <id|name> <message-id>"),
+):
+  for command_name in command_names:
+    GROUP_COMMANDS[command_name] = (action, min_fields, usage)
+
 
 def send_packet(client_socket, command, *fields):
   """Send one protocol packet to a client socket, ignoring errors from closed connections."""
@@ -69,8 +84,10 @@ def handle_client_connection(client_socket: socket.socket):
   print(f"Handling client connection for {client_socket.getsockname()}")
 
 
-  # Create a file-like object for reading from the socket
-  reader = client_socket.makefile("r")
+  # Create a file-like object for reading from the socket. Packets are sent as UTF-8, so
+  # read them as UTF-8 (not the OS default, e.g. cp1252 on Windows) and replace any
+  # invalid bytes instead of crashing the connection thread.
+  reader = client_socket.makefile("r", encoding="utf-8", errors="replace")
   username = None
 
   # Handle incoming packets from the client
@@ -83,9 +100,13 @@ def handle_client_connection(client_socket: socket.socket):
       #a packet is a tuple of (command, fields) where command is a string and fields is a list of strings
       command, fields = packet 
 
-      # if the command is JOIN and the username is not already taken, add the user to the users 
+      # A JOIN packet must carry the requested username
+      if command == "JOIN" and not fields:
+        send_packet(client_socket, "ERROR", "Missing username. Use %join <username>")
+
+      # if the command is JOIN and the username is not already taken, add the user to the users
       # dictionary and send them the list of users and recent messages
-      if command == "JOIN" and fields: 
+      elif command == "JOIN":
         requested_username = fields[0]
 
         # A connection can join the public board only once
@@ -115,9 +136,17 @@ def handle_client_connection(client_socket: socket.socket):
         send_group_list(client_socket)
         broadcast("USER_JOINED", username, exclude=client_socket)
 
+      # Posting needs a username and both a subject and content
+      elif command == "POST" and not username:
+        send_packet(client_socket, "ERROR",
+          "Cannot post before joining the server. Use %join <username> first")
+      elif command == "POST" and len(fields) < 2:
+        send_packet(client_socket, "ERROR",
+          "Missing subject or content. Use %post <subject> <content>")
+
       # if the command is POST and the user has joined, add the message to the messages
       # list and broadcast it to all users
-      elif command == "POST" and username and len(fields) >= 2:
+      elif command == "POST":
         global next_message_id
         with lock:
           message = [
@@ -138,12 +167,15 @@ def handle_client_connection(client_socket: socket.socket):
         send_group_list(client_socket)
 
       # Group commands need a username, explain the missing %join step
-      elif command in ("GROUP_JOIN", "GROUPJOIN") and not username:
+      elif command in GROUP_COMMANDS and not username:
+        action = GROUP_COMMANDS[command][0]
         send_packet(client_socket, "ERROR",
-          "Cannot join a group before joining the server. Use %join <username> first")
-      elif command in ("GROUP_POST", "GROUPPOST") and not username:
-        send_packet(client_socket, "ERROR",
-          "Cannot post to a group before joining the server. Use %join <username> first")
+          f"Cannot {action} before joining the server. Use %join <username> first")
+
+      # Group commands with too few fields get their usage text back
+      elif command in GROUP_COMMANDS and len(fields) < GROUP_COMMANDS[command][1]:
+        usage = GROUP_COMMANDS[command][2]
+        send_packet(client_socket, "ERROR", f"Missing arguments. Use {usage}")
 
       elif command in ("GROUP_JOIN", "GROUPJOIN") and fields and username:
         board_id = resolve_board(fields[0])
@@ -228,15 +260,13 @@ def handle_client_connection(client_socket: socket.socket):
         else:
           send_packet(client_socket, "ERROR", "Message not found")
 
-     
-     
-     
-     
-     
-     
-     # if the command is MESSAGE and the user has joined (or online), 
+      # A MESSAGE packet must carry the message ID
+      elif command == "MESSAGE" and not fields:
+        send_packet(client_socket, "ERROR", "Missing message ID. Use %message <id>")
+
+      # if the command is MESSAGE and the user has joined (or online),
       # send the message content to the user
-      elif command == "MESSAGE" and fields:
+      elif command == "MESSAGE":
         with lock:
           message = next((item for item in messages if item[0] == fields[0]), None)
         if message:
@@ -251,7 +281,11 @@ def handle_client_connection(client_socket: socket.socket):
         send_packet(client_socket, "GOODBYE")
         break
       else:
-        send_packet(client_socket, "ERROR", "Invalid command or arguments")
+        send_packet(client_socket, "ERROR", f"Unknown command: {command}")
+  except OSError as error:
+    # The client vanished without closing cleanly (for example a reset connection on
+    # Windows). Log it and fall through to the normal leave/cleanup below.
+    print(f"Connection error with {username or 'unjoined client'}: {error}")
   finally:
     if username:
       for board_id, board in private_boards.items():
@@ -272,7 +306,9 @@ def main():
   arg_parser = argparse.ArgumentParser()
   arg_parser.add_argument("--port", type=int, default=3001)
   args = arg_parser.parse_args()
-  
+  if not 1 <= args.port <= 65535:
+    arg_parser.error("--port must be between 1 and 65535")
+
   # Create and setup server's socket
   # Initalize an IPv4 (AF_INET) socket that uses TCP ordered byte streams (SOCK_STREAM)
   server_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -282,9 +318,15 @@ def main():
   # Set a timeout of 1 second to allow for keyboard interrupts
   server_socket.settimeout(1.0)
   
-  # Have the server listen for connections
-  server_socket.bind(("127.0.0.1", args.port))
-  server_socket.listen()
+  # Have the server listen for connections, exiting with a clear message if the port
+  # cannot be used (for example another server is already running on it)
+  try:
+    server_socket.bind(("127.0.0.1", args.port))
+    server_socket.listen()
+  except OSError as error:
+    print(f"Could not listen on port {args.port}: {error}")
+    server_socket.close()
+    return
   print(f"Server listening on port {args.port}")
   
   # Accept new client connections
