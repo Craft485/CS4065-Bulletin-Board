@@ -60,20 +60,20 @@
 
 ### Server
 
-- [ ] After a client connects, provide a list of 5 predefined groups
+- [x] After a client connects, provide a list of 5 predefined groups
 - [ ] Let users select a group by ID or by name
-- [ ] Let a user be a member of multiple groups at the same time
-- [ ] Keep users, messages, and notifications isolated per group (members of one group can't see another group's users or messages)
-- [ ] Apply the Part 1 behaviors per group: join and leave notifications, user list on join, last 2 messages on join, post delivery, and message retrieval by ID
-- [ ] Keep a separate message board and message ID space for each group (or document an alternative design)
+- [x] Let a user be a member of multiple groups at the same time
+- [x] Keep users, messages, and notifications isolated per group (members of one group can't see another group's users or messages)
+- [x] Apply the Part 1 behaviors per group: join and leave notifications, user list on join, last 2 messages on join, post delivery, and message retrieval by ID
+- [x] Keep a separate message board and message ID space for each group (or document an alternative design)
 
 ### Client
 
-- [ ] `%groups`: list all joinable groups
-- [ ] `%groupjoin <id|name>`: join a group
+- [x] `%groups`: list all joinable groups
+- [x] `%groupjoin <id|name>`: join a group
 - [ ] `%grouppost <id|name> <subject> <content>`: post to a specific group's board
-- [ ] `%groupusers <id|name>`: list users in a group
-- [ ] `%groupleave <id|name>`: leave a specific group
+- [x] `%groupusers <id|name>`: list users in a group
+- [x] `%groupleave <id|name>`: leave a specific group
 - [ ] `%groupmessage <id|name> <message-id>`: retrieve a message from a specific group's board
 - [ ] Make notifications and posts show which group they belong to
 - [ ] Handle invalid input (unknown group, not a member, and so on)

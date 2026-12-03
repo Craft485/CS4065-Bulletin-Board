@@ -37,12 +37,30 @@ class Client:
         threading.Thread(target=self.receive_messages, daemon=True).start()
 
     def receive_messages(self):
+        """
+        Print packets from the server as they arrive.
+        """
+        # Remember the previous packet and the groups printed so far, so each list of
+        # GROUP_LIST packets gets exactly one header (even when two lists arrive back to back).
+        previous_command = None
+        listed_groups = set()
         while self.sock_reader:
             packet = read_packet(self.sock_reader)
             if packet is None:
                 break
             command, fields = packet
-            print(f"[{command}] {', '.join(fields)}")
+            if command == "GROUP_LIST" and len(fields) >= 2:
+                # The server sends one GROUP_LIST packet (board ID, board name) per group,
+                # after joining and in reply to %groups.
+                board_id, board_name = fields[0], fields[1]
+                if previous_command != "GROUP_LIST" or board_id in listed_groups:
+                    print("Available groups (use %groupjoin <id|name>):")
+                    listed_groups = set()
+                listed_groups.add(board_id)
+                print(f"  {board_id}: {board_name}")
+            else:
+                print(f"[{command}] {', '.join(fields)}")
+            previous_command = command
 
     def close(self):
         """
@@ -169,7 +187,7 @@ class Client:
                 # Exit the loop, socket will then close.
                 break
             else:
-                print(f"Unkown command {command}")
+                print(f"Unknown command {command}")
 
         # Close socket
         self.close()

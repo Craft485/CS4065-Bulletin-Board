@@ -40,6 +40,13 @@ def broadcast(command, *fields, exclude=None):
     send_packet(client, command, *fields)
 
 
+def send_group_list(client_socket):
+  # Send one GROUP_LIST packet (board ID, board name) for each predefined private board.
+  # Used by the GROUPS command and automatically right after a client joins.
+  for board_id, board in private_boards.items():
+    send_packet(client_socket, "GROUP_LIST", board_id, board["name"])
+
+
 def resolve_board(value):
   if not value:
     return None
@@ -99,6 +106,8 @@ def handle_client_connection(client_socket: socket.socket):
         send_packet(client_socket, "USER_LIST", *user_list)
         for message in recent_messages:
           send_packet(client_socket, "MESSAGE_SUMMARY", *message[:4])
+        # Part 2: tell the newly joined client which private groups it can join
+        send_group_list(client_socket)
         broadcast("USER_JOINED", username, exclude=client_socket)
 
       # if the command is POST and the user has joined, add the message to the messages
@@ -121,8 +130,7 @@ def handle_client_connection(client_socket: socket.socket):
 
       # Private-board commands keep users and messages isolated per board.
       elif command == "GROUPS":
-        for board_id, board in private_boards.items():
-          send_packet(client_socket, "GROUP_LIST", board_id, board["name"])
+        send_group_list(client_socket)
 
       elif command in ("GROUP_JOIN", "GROUPJOIN") and fields and username:
         board_id = resolve_board(fields[0])
