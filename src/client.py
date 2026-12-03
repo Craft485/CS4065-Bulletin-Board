@@ -45,6 +45,7 @@ def unquote_group(args: str):
 
 class Client:
     def __init__(self):
+        """Create a client that is not yet connected to a server."""
         # This is the connected socket, None means disconnected.
         self.sock = None
 
@@ -137,6 +138,8 @@ class Client:
 
     def cmd_connect(self, args: str):
         """
+        Handle %connect by checking for an address and port, then connecting.
+
         %connect <address> <port>
 
         Args:
