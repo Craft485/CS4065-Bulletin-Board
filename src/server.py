@@ -132,6 +132,14 @@ def handle_client_connection(client_socket: socket.socket):
       elif command == "GROUPS":
         send_group_list(client_socket)
 
+      # Group commands need a username, explain the missing %join step
+      elif command in ("GROUP_JOIN", "GROUPJOIN") and not username:
+        send_packet(client_socket, "ERROR",
+          "Cannot join a group before joining the server. Use %join <username> first")
+      elif command in ("GROUP_POST", "GROUPPOST") and not username:
+        send_packet(client_socket, "ERROR",
+          "Cannot post to a group before joining the server. Use %join <username> first")
+
       elif command in ("GROUP_JOIN", "GROUPJOIN") and fields and username:
         board_id = resolve_board(fields[0])
         board = private_boards.get(board_id)
