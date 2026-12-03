@@ -4,18 +4,18 @@
 
 ### Technical constraints
 
-- [ ] Implement a client and a standalone server, using Java, Python, and/or C/C++
-- [ ] Use only raw sockets for networking, with no other built-in or third-party networking libraries
-- [ ] Use unicast sockets only (the server tracks all connected client sockets)
-- [ ] _(Optional, about +5%)_ Write the client and server in different languages
-- [ ] _(Optional, up to +5%)_ Build a GUI client
-- [ ] Submit one common codebase in which Parts 1 and 2 work together in the same process run. Users must be able to switch between the two parts without disconnecting from the server.
+- [x] Implement a client and a standalone server, using Java, Python, and/or C/C++
+- [x] Use only raw sockets for networking, with no other built-in or third-party networking libraries
+- [x] Use unicast sockets only (the server tracks all connected client sockets)
+- [ ] ~~_(Optional, about +5%)_ Write the client and server in different languages~~
+- [x] _(Optional, up to +5%)_ Build a GUI client
+- [x] Submit one common codebase in which Parts 1 and 2 work together in the same process run. Users must be able to switch between the two parts without disconnecting from the server.
 
 ### Protocol and server architecture
 
 - [x] Design and document a client-server protocol (plain text, XML, or JSON) with a format both sides can parse
 - [x] Use one thread per TCP connection (similar to the Project 1 multithreaded web server)
-- [ ] Keep each TCP connection open until the client leaves the group and disconnects from the server
+- [x] Keep each TCP connection open until the client leaves the group and disconnects from the server
 - [x] Listen on a non-system port (above 1023)
 
 ### Documentation (15%)
@@ -23,7 +23,7 @@
 - [ ] Comment the code and use expressive variable names
 - [ ] Write a README with:
   - [x] Names of all group members at the very top
-  - [ ] Compile and run instructions for the server and client, including any required software or packages
+  - [x] Compile and run instructions for the server and client, including any required software or packages
   - [ ] Usability instructions, only where they differ from the suggested commands
   - [ ] A description of major issues encountered and how they were handled, or why they weren't
 
@@ -61,7 +61,7 @@
 ### Server
 
 - [x] After a client connects, provide a list of 5 predefined groups
-- [ ] Let users select a group by ID or by name
+- [x] Let users select a group by ID or by name
 - [x] Let a user be a member of multiple groups at the same time
 - [x] Keep users, messages, and notifications isolated per group (members of one group can't see another group's users or messages)
 - [x] Apply the Part 1 behaviors per group: join and leave notifications, user list on join, last 2 messages on join, post delivery, and message retrieval by ID
@@ -71,12 +71,12 @@
 
 - [x] `%groups`: list all joinable groups
 - [x] `%groupjoin <id|name>`: join a group
-- [ ] `%grouppost <id|name> <subject> <content>`: post to a specific group's board
+- [x] `%grouppost <id|name> <subject> <content>`: post to a specific group's board
 - [x] `%groupusers <id|name>`: list users in a group
 - [x] `%groupleave <id|name>`: leave a specific group
-- [ ] `%groupmessage <id|name> <message-id>`: retrieve a message from a specific group's board
+- [x] `%groupmessage <id|name> <message-id>`: retrieve a message from a specific group's board
 - [ ] Make notifications and posts show which group they belong to
-- [ ] Handle invalid input (unknown group, not a member, and so on)
+- [x] Handle invalid input (unknown group, not a member, and so on)
 
 ## Grading Map (50 points)
 

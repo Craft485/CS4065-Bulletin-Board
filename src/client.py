@@ -1,6 +1,48 @@
 import threading, socket
 from protocol import build_packet, read_packet
 
+def split_group_argument(args: str):
+    """
+    Split the leading group argument off the rest of a command's arguments.
+    A group name that contains spaces can be wrapped in double quotes,
+    for example: "Private Board 1" Subject Content
+
+    Args:
+        args (str): The command fields typed by the user.
+
+    Returns:
+        tuple[str | None, str]: The group (ID or name) and the remaining text,
+            or (None, "") if an opening double quote is never closed.
+    """
+    args = args.strip()
+    if args.startswith('"'):
+        closing_quote = args.find('"', 1)
+        if closing_quote == -1:
+            return None, ""
+        return args[1:closing_quote].strip(), args[closing_quote + 1:].strip()
+
+    # No quotes: the group is everything before the first space.
+    group, _, rest = args.partition(" ")
+    return group, rest.strip()
+
+
+def unquote_group(args: str):
+    """
+    Remove one pair of surrounding double quotes from a group argument, if present,
+    so %groupjoin "Private Board 1" behaves the same as %groupjoin Private Board 1.
+
+    Args:
+        args (str): The command fields typed by the user.
+
+    Returns:
+        str: The group (ID or name) without surrounding quotes.
+    """
+    args = args.strip()
+    if len(args) >= 2 and args.startswith('"') and args.endswith('"'):
+        return args[1:-1].strip()
+    return args
+
+
 class Client:
     def __init__(self):
         # This is the connected socket, None means disconnected.
@@ -151,33 +193,44 @@ class Client:
             elif command == "%groups":
                 self.send("GROUPS")
             elif command == "%groupjoin":
-                if args:
-                    self.send("GROUP_JOIN", args)
+                board = unquote_group(args)
+                if board:
+                    self.send("GROUP_JOIN", board)
                 else:
                     print("Usage: %groupjoin <id|name>")
             elif command == "%grouppost":
-                board, separator, subject_content = args.partition(" ")
-                subject, separator, content = subject_content.partition(" ")
+                # The group may be an ID or a name; names with spaces go in double quotes.
+                board, rest = split_group_argument(args)
+                if board is None:
+                    print('Missing closing double quote around the group name.')
+                    continue
+                subject, separator, content = rest.partition(" ")
                 if board and separator and subject and content:
                     self.send("GROUP_POST", board, subject, content)
                 else:
-                    print("Usage: %grouppost <id|name> <subject> <content>")
+                    print('Usage: %grouppost <id|name|"name with spaces"> <subject> <content>')
             elif command == "%groupusers":
-                if args:
-                    self.send("GROUP_USERS", args)
+                board = unquote_group(args)
+                if board:
+                    self.send("GROUP_USERS", board)
                 else:
                     print("Usage: %groupusers <id|name>")
             elif command == "%groupleave":
-                if args:
-                    self.send("GROUP_LEAVE", args)
+                board = unquote_group(args)
+                if board:
+                    self.send("GROUP_LEAVE", board)
                 else:
                     print("Usage: %groupleave <id|name>")
             elif command == "%groupmessage":
-                board, separator, message_id = args.partition(" ")
-                if board and separator and message_id:
+                # The group may be an ID or a name; names with spaces go in double quotes.
+                board, message_id = split_group_argument(args)
+                if board is None:
+                    print('Missing closing double quote around the group name.')
+                    continue
+                if board and message_id:
                     self.send("GROUP_MESSAGE", board, message_id)
                 else:
-                    print("Usage: %groupmessage <id|name> <message-id>")
+                    print('Usage: %groupmessage <id|name|"name with spaces"> <message-id>')
 
 
                     
