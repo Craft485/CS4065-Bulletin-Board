@@ -37,6 +37,27 @@ with a username. The other tabs let you post a message, list users, and select
 or enter a message ID to retrieve its full content. The server can also be
 started on another port with `python server.py --port <port>`.
 
+Alternatively, a pure CLI client can be used:
+```
+cd src
+python client.py
+```
+
+## Commands:
+- [x] `%connect <address> <port>`: connect to a running server
+- [x] `%join`: join the public board
+- [x] `%post <subject> <content>`: post a message
+- [x] `%users`: list users in the group
+- [x] `%message <id>`: retrieve a message's content
+- [x] `%leave`: leave the group
+- [x] `%exit`: disconnect from the server and quit the client
+- [x] `%groups`: list all joinable groups
+- [x] `%groupjoin <id|name>`: join a group
+- [x] `%grouppost <id|name> <subject> <content>`: post to a specific group's board
+- [x] `%groupusers <id|name>`: list users in a group
+- [x] `%groupleave <id|name>`: leave a specific group
+- [x] `%groupmessage <id|name> <message-id>`: retrieve a message from a specific group's board
+
 ## Notable Implementation Differences
 
 For simplicity, a few items have deviated slightly from the exact wording provided for the project. They are documented here.
@@ -44,3 +65,5 @@ For simplicity, a few items have deviated slightly from the exact wording provid
 - The `%join` command accepts the username as an argument instead of the server and client sending additional, unnecessary packets back and forth to obtain a username
 
 - The assignment reads as though the server should not "echo back" messages to the client that sent it and only broadcast it to everyone else. This makes it impossible for the client sending the message to display the proper message format with the message id since it will never receive one. Instead, the server will broadcast the successfully received message to everyone in the group
+
+No major issues worthy of documentation were encountered in the process of building this project
