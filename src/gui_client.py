@@ -22,17 +22,14 @@ class BulletinBoardGui:
         self.username = ""
         self.events = queue.Queue()
         self.users = []
-        self.boards = {
-            "public": "Public Board",
-            **{
-                f"group{number}": f"Private Board {number}"
-                for number in range(1, 6)
-            },
-        }
+        # Only the public board is known up front. The private groups are added from
+        # the GROUP_LIST packets the server sends after a successful join.
+        self.boards = {"public": "Public Board"}
         self.joined_groups = set()
-        self.group_messages = {board_id: [] for board_id in self.boards if board_id != "public"}
-        self.group_members = {board_id: [] for board_id in self.boards if board_id != "public"}
+        self.group_messages = {}
+        self.group_members = {}
         self.group_controls = {}
+        self.group_labels = {}
         self.messages = {}
         self.message_order = []
         self.announcements = []
@@ -86,26 +83,11 @@ class BulletinBoardGui:
         ttk.Label(self.board_rows_frame, text="Always joined").grid(
             row=0, column=1, sticky="w", pady=4
         )
-        for row, board_id in enumerate(
-            (board_id for board_id in self.boards if board_id != "public"), start=1
-        ):
-            ttk.Label(self.board_rows_frame, text=self.boards[board_id]).grid(
-                row=row, column=0, sticky="w", padx=(0, 12), pady=4
-            )
-            join_button = ttk.Button(
-                self.board_rows_frame,
-                text="Join",
-                command=lambda selected=board_id: self._toggle_group(selected),
-            )
-            join_button.grid(row=row, column=1, padx=4, pady=4)
-            members_button = ttk.Button(
-                self.board_rows_frame,
-                text="View members",
-                state="disabled",
-                command=lambda selected=board_id: self._show_group_members(selected),
-            )
-            members_button.grid(row=row, column=2, padx=4, pady=4)
-            self.group_controls[board_id] = (join_button, members_button)
+        # Shown until the server sends its list of groups (see _add_group_row).
+        self.groups_placeholder = ttk.Label(
+            self.board_rows_frame, text="Waiting for the group list from the server..."
+        )
+        self.groups_placeholder.grid(row=1, column=0, columnspan=3, sticky="w", pady=4)
 
         self.user_list = tk.Listbox(self.users_tab)
         self.user_list.pack(fill="both", expand=True, pady=(8, 0))
@@ -278,7 +260,11 @@ class BulletinBoardGui:
                 self.status_var.set(f"Online as {self.username}")
                 self._add_announcement(f"{self.username} joined the public board.")
 
-        elif command == "GROUP_USER_LIST" and len(fields) >= 1: 
+        elif command == "GROUP_LIST" and len(fields) >= 2:
+            # One packet per group: board ID, board name.
+            self._add_group_row(fields[0], fields[1])
+
+        elif command == "GROUP_USER_LIST" and len(fields) >= 1 and fields[0] in self.group_controls:
             board_id = fields[0]
             self.group_members[board_id] = fields[1:]
             if board_id not in self.joined_groups:
@@ -327,7 +313,7 @@ class BulletinBoardGui:
 
         elif command == "GROUP_LEFT" and len(fields) >= 2:
             board_id, username = fields[:2]
-            if username in self.group_members[board_id]:
+            if username in self.group_members.get(board_id, []):
                 self.group_members[board_id].remove(username)
         elif command == "USER_JOINED" and fields:
             if fields[0] not in self.users:
@@ -442,6 +428,58 @@ class BulletinBoardGui:
         self._refresh_messages()
         self._show_message(f"{self.boards[board_id]} membership updated.")
 
+    def _add_group_row(self, board_id, board_name):
+        # Adds one row to the Board Overview tab for a group from a GROUP_LIST packet.
+        # If the group is already shown (for example after %groups), only its name is updated.
+        if board_id in self.group_controls:
+            self.boards[board_id] = board_name
+            self.group_labels[board_id].configure(text=board_name)
+            self._refresh_post_board()
+            self._refresh_messages()
+            return
+
+        self.groups_placeholder.grid_remove()
+        self.boards[board_id] = board_name
+        self.group_messages[board_id] = []
+        self.group_members[board_id] = []
+
+        # Row 0 is the public board, so groups start at row 1.
+        row = len(self.group_controls) + 1
+        label = ttk.Label(self.board_rows_frame, text=board_name)
+        label.grid(row=row, column=0, sticky="w", padx=(0, 12), pady=4)
+        join_button = ttk.Button(
+            self.board_rows_frame,
+            text="Join",
+            command=lambda selected=board_id: self._toggle_group(selected),
+        )
+        join_button.grid(row=row, column=1, padx=4, pady=4)
+        members_button = ttk.Button(
+            self.board_rows_frame,
+            text="View members",
+            state="disabled",
+            command=lambda selected=board_id: self._show_group_members(selected),
+        )
+        members_button.grid(row=row, column=2, padx=4, pady=4)
+        self.group_labels[board_id] = label
+        self.group_controls[board_id] = (join_button, members_button)
+
+    def _clear_group_rows(self):
+        # Removes every server-provided group row and its cached state, then shows the
+        # placeholder again until the next GROUP_LIST arrives.
+        for board_id in list(self.group_controls):
+            join_button, members_button = self.group_controls.pop(board_id)
+            label = self.group_labels.pop(board_id)
+            for widget in (label, join_button, members_button):
+                widget.destroy()
+            for key in [key for key in self.messages if key[0] == board_id]:
+                self.messages.pop(key, None)
+            self.message_order = [key for key in self.message_order if key[0] != board_id]
+            self.boards.pop(board_id, None)
+            self.group_messages.pop(board_id, None)
+            self.group_members.pop(board_id, None)
+            self.joined_groups.discard(board_id)
+        self.groups_placeholder.grid()
+
     def _show_group_members(self, board_id):
         if board_id not in self.joined_groups:
             messagebox.showinfo(
@@ -500,9 +538,7 @@ class BulletinBoardGui:
                 if message_id in self.message_order:
                     self.message_order.remove(message_id)
             messages.clear()
-        for join_button, members_button in self.group_controls.values():
-            join_button.configure(text="Join")
-            members_button.configure(state="disabled")
+        self._clear_group_rows()
         self._refresh_post_board()
         self._refresh_messages()
         self.generation += 1
