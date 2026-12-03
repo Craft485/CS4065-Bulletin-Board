@@ -156,7 +156,8 @@ class BulletinBoardGui:
         try: 
             sock = socket.create_connection(("127.0.0.1", 3001), timeout=5)
             sock.settimeout(None)
-            reader = sock.makefile("r")
+            # The server sends UTF-8; decode it as such instead of the OS default encoding.
+            reader = sock.makefile("r", encoding="utf-8", errors="replace")
         except OSError as error:
             self.login_status_var.set(f"Could not connect to the server: {error}")
             return False
