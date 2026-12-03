@@ -20,12 +20,12 @@
 
 ### Documentation (15%)
 
-- [ ] Comment the code and use expressive variable names
-- [ ] Write a README with:
+- [x] Comment the code and use expressive variable names
+- [x] Write a README with:
   - [x] Names of all group members at the very top
   - [x] Compile and run instructions for the server and client, including any required software or packages
-  - [ ] Usability instructions, only where they differ from the suggested commands
-  - [ ] A description of major issues encountered and how they were handled, or why they weren't
+  - [x] Usability instructions, only where they differ from the suggested commands
+  - [x] A description of major issues encountered and how they were handled, or why they weren't
 
 ## Part 1: Public Message Board (40% of functionality)
 
